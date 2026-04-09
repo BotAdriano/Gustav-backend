@@ -1,6 +1,8 @@
+
 const express = require('express');
 const cors = require('cors');
 const path = require('path');
+const crypto = require('crypto');
 const { createClient } = require('@supabase/supabase-js');
 
 const app = express();
@@ -8,14 +10,16 @@ app.use(cors({ origin: '*' }));
 app.use(express.json({ limit: '25mb' }));
 app.use(express.static(path.join(__dirname, 'public')));
 
-const PORT        = process.env.PORT || 3000;
-const SHOPIFY_STORE = process.env.SHOPIFY_STORE;
-const SHOPIFY_TOKEN = process.env.SHOPIFY_TOKEN;
-const SUPABASE_URL  = process.env.SUPABASE_URL;
-const SUPABASE_KEY  = process.env.SUPABASE_KEY;
-const RESEND_KEY    = process.env.RESEND_API_KEY;
-const RESEND_FROM   = process.env.RESEND_FROM || 'Artelier Saint <newsletter@arteliersaint.ca>';
-const SITE_URL      = process.env.SITE_URL || 'http://localhost:' + PORT;
+const PORT              = process.env.PORT || 3000;
+const SHOPIFY_STORE     = process.env.SHOPIFY_STORE;
+const SHOPIFY_TOKEN     = process.env.SHOPIFY_TOKEN;
+const SHOPIFY_CLIENT_ID = process.env.SHOPIFY_CLIENT_ID;
+const SHOPIFY_SECRET    = process.env.SHOPIFY_CLIENT_SECRET;
+const SUPABASE_URL      = process.env.SUPABASE_URL;
+const SUPABASE_KEY      = process.env.SUPABASE_KEY;
+const RESEND_KEY        = process.env.RESEND_API_KEY;
+const RESEND_FROM       = process.env.RESEND_FROM || 'Artelier Saint <newsletter@arteliersaint.ca>';
+const SITE_URL          = process.env.SITE_URL || 'http://localhost:' + PORT;
 
 let supabase = null;
 if (SUPABASE_URL && SUPABASE_KEY) {
@@ -29,9 +33,10 @@ if (SUPABASE_URL && SUPABASE_KEY) {
    HELPERS
 ══════════════════════════════════════ */
 async function shopifyFetch(path, options = {}) {
-  if (!SHOPIFY_STORE || !SHOPIFY_TOKEN) throw new Error('Variables SHOPIFY_STORE ou SHOPIFY_TOKEN manquantes dans Railway');
-  // Essayer 2025-01 puis 2024-07 en fallback
-  for (const version of ['2025-01', '2024-07', '2024-01']) {
+  if (!SHOPIFY_STORE) throw new Error('Variable SHOPIFY_STORE manquante dans Railway');
+  if (!SHOPIFY_TOKEN) throw new Error('Token Shopify manquant — visite ' + SITE_URL + '/shopify/auth pour obtenir ton token');
+  // Essayer les versions API les plus recentes en premier
+  for (const version of ['2026-04', '2025-01', '2024-07']) {
     const url = `https://${SHOPIFY_STORE}/admin/api/${version}/${path}`;
     const r = await fetch(url, {
       ...options,
@@ -278,6 +283,121 @@ app.get('/unsubscribe', async (req, res) => {
   if (!email) return res.status(400).send('Email manquant');
   if (supabase) await supabase.from('subscribers').update({ active: false }).eq('email', decodeURIComponent(email));
   res.send(`<!DOCTYPE html><html lang="fr"><head><meta charset="UTF-8"><title>Desabonnement</title><style>body{font-family:Georgia,serif;background:#f0ebe4;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0}.box{background:#fff;padding:48px;border-radius:4px;text-align:center;max-width:400px}h2{color:#1a1a1a;font-weight:400;letter-spacing:2px}p{color:#666;line-height:1.6}.gold{color:#c49b55;letter-spacing:4px;font-size:13px}</style></head><body><div class="box"><div class="gold">ARTELIER SAINT</div><h2>Desabonnement confirme</h2><p>Votre adresse <strong>${decodeURIComponent(email)}</strong> a ete retiree de notre liste.</p></div></body></html>`);
+});
+
+/* ══════════════════════════════════════
+   SHOPIFY OAUTH
+══════════════════════════════════════ */
+
+// Etape 1 : rediriger vers Shopify pour autorisation
+app.get('/shopify/auth', (req, res) => {
+  if (!SHOPIFY_CLIENT_ID || !SHOPIFY_SECRET) {
+    return res.status(500).send(`
+      <html><body style="font-family:monospace;padding:40px;background:#1a1a1a;color:#e05555">
+        <h2>❌ Configuration manquante</h2>
+        <p>Ajoute ces variables dans Railway → Variables :</p>
+        <ul style="color:#c49b55">
+          <li>SHOPIFY_CLIENT_ID</li>
+          <li>SHOPIFY_CLIENT_SECRET</li>
+        </ul>
+      </body></html>
+    `);
+  }
+  if (!SHOPIFY_STORE) {
+    return res.status(500).send(`
+      <html><body style="font-family:monospace;padding:40px;background:#1a1a1a;color:#e05555">
+        <h2>❌ SHOPIFY_STORE manquant</h2>
+        <p>Ajoute <code>SHOPIFY_STORE=arteliersaint.myshopify.com</code> dans Railway Variables.</p>
+      </body></html>
+    `);
+  }
+  const nonce = crypto.randomBytes(16).toString('hex');
+  const redirectUri = `${SITE_URL}/shopify/callback`;
+  const scopes = 'read_products,write_products,read_inventory,write_inventory';
+  const authUrl = `https://${SHOPIFY_STORE}/admin/oauth/authorize?client_id=${SHOPIFY_CLIENT_ID}&scope=${encodeURIComponent(scopes)}&redirect_uri=${encodeURIComponent(redirectUri)}&state=${nonce}`;
+  console.log('🔐 OAuth redirect:', authUrl);
+  res.redirect(authUrl);
+});
+
+// Etape 2 : Shopify rappelle ici avec le code → on echange contre le vrai token
+app.get('/shopify/callback', async (req, res) => {
+  const { code, shop, state } = req.query;
+  if (!code) {
+    return res.status(400).send(`
+      <html><body style="font-family:monospace;padding:40px;background:#1a1a1a;color:#e05555">
+        <h2>❌ Code OAuth manquant</h2>
+        <p>Parametre 'code' absent dans la reponse Shopify.</p>
+        <pre style="color:#888">${JSON.stringify(req.query, null, 2)}</pre>
+      </body></html>
+    `);
+  }
+  try {
+    const r = await fetch(`https://${shop || SHOPIFY_STORE}/admin/oauth/access_token`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        client_id: SHOPIFY_CLIENT_ID,
+        client_secret: SHOPIFY_SECRET,
+        code,
+      }),
+    });
+    const result = await r.json();
+    if (!r.ok || !result.access_token) {
+      throw new Error(JSON.stringify(result));
+    }
+    const token = result.access_token;
+    console.log('✅ OAuth token obtenu:', token.slice(0,12) + '...');
+    res.send(`
+      <!DOCTYPE html>
+      <html lang="fr">
+      <head>
+        <meta charset="UTF-8">
+        <title>Gustav — Connexion Shopify réussie</title>
+        <style>
+          * { box-sizing: border-box; }
+          body { margin:0; background:#0f0f0f; font-family: -apple-system, sans-serif; display:flex; align-items:center; justify-content:center; min-height:100vh; }
+          .card { background:#1a1a1a; border:1px solid #2a2a2a; border-radius:8px; padding:48px; max-width:560px; width:100%; }
+          h1 { color:#c49b55; font-weight:400; letter-spacing:3px; font-size:16px; text-transform:uppercase; margin:0 0 8px; }
+          h2 { color:#fff; font-weight:400; font-size:22px; margin:0 0 24px; }
+          .token-box { background:#111; border:1px solid #333; border-radius:6px; padding:16px; font-family:monospace; font-size:13px; color:#c49b55; word-break:break-all; margin:0 0 24px; user-select:all; cursor:text; }
+          .steps { color:#aaa; font-size:14px; line-height:1.8; }
+          .steps strong { color:#fff; }
+          .steps code { background:#222; padding:2px 6px; border-radius:3px; font-size:12px; color:#c49b55; }
+          .badge { display:inline-block; background:#1a3a1a; color:#4caf50; padding:4px 10px; border-radius:4px; font-size:12px; margin-bottom:20px; }
+          .copy-btn { background:#c49b55; color:#000; border:none; padding:10px 20px; border-radius:4px; font-size:13px; cursor:pointer; font-weight:600; letter-spacing:1px; }
+          .copy-btn:hover { background:#d4ab65; }
+        </style>
+      </head>
+      <body>
+        <div class="card">
+          <h1>Artelier Saint</h1>
+          <div class="badge">✅ Connexion Shopify autorisée</div>
+          <h2>Copie ton token Admin :</h2>
+          <div class="token-box" id="token">${token}</div>
+          <button class="copy-btn" onclick="navigator.clipboard.writeText('${token}');this.textContent='✓ Copié !'">Copier le token</button>
+          <br><br>
+          <div class="steps">
+            <strong>Étapes suivantes :</strong><br>
+            1. Copie le token ci-dessus<br>
+            2. Va sur <strong>Railway → Variables</strong><br>
+            3. Ajoute ou modifie : <code>SHOPIFY_TOKEN</code> = (colle ici)<br>
+            4. Railway redémarre automatiquement<br>
+            5. Retourne sur Gustav → tout fonctionne ✓
+          </div>
+        </div>
+      </body>
+      </html>
+    `);
+  } catch (e) {
+    console.error('OAuth error:', e.message);
+    res.status(500).send(`
+      <html><body style="font-family:monospace;padding:40px;background:#1a1a1a;color:#e05555">
+        <h2>❌ Erreur OAuth</h2>
+        <pre style="color:#aaa">${e.message}</pre>
+        <p style="color:#888">Verifie SHOPIFY_CLIENT_ID et SHOPIFY_CLIENT_SECRET dans Railway.</p>
+      </body></html>
+    `);
+  }
 });
 
 /* ══════════════════════════════════════
