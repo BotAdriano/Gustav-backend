@@ -1,0 +1,815 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+<title>Gustav — Artelier Saint</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.9/babel.min.js"></script>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:#0f0f0f;color:#e5e5e5}
+::-webkit-scrollbar{width:6px}::-webkit-scrollbar-track{background:#1a1a1a}::-webkit-scrollbar-thumb{background:#333;border-radius:3px}
+.lc2{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+@keyframes spin{to{transform:rotate(360deg)}}.sp{animation:spin 1s linear infinite;display:inline-block}
+@keyframes fadeIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}.fi{animation:fadeIn .3s ease}
+@keyframes fadeUp{from{opacity:0;transform:translateY(20px)}to{opacity:1;transform:translateY(0)}}.fu{animation:fadeUp .4s ease}
+input,select,textarea{color:#e5e5e5;background:#1a1a1a}
+input:focus,select:focus,textarea:focus{outline:none;box-shadow:0 0 0 2px rgba(196,155,85,0.35);border-color:#c49b55}
+input::placeholder,textarea::placeholder{color:#444}
+.sc{max-height:72vh;overflow-y:auto}
+.ec{cursor:crosshair}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel">
+const{useState,useRef,useCallback,useEffect}=React;
+
+const G="#c49b55",GD="rgba(196,155,85,0.12)";
+const CB="#1a1a1a",BR="#2a2a2a",TX="#e5e5e5",TXD="#666";
+const inp={width:"100%",padding:"10px 14px",border:"1px solid "+BR,borderRadius:8,fontSize:14,background:CB,color:TX,transition:"all .15s"};
+const sel={...inp,appearance:"auto"};
+
+const BACKEND_URL=window.location.hostname==="localhost"||window.location.protocol==="file:"
+  ?"https://gustav-backend-production.up.railway.app"
+  :"";
+
+const DEFAULT_PIN="1234";
+
+const EPOCHS=["Antique (avant 1900)","1900s-1910s","1920s Art Deco","1930s","1940s","1950s Mid-Century","1960s","1970s Space Age","1980s Postmoderne","1990s","Moderne (2000s-2020s)","Autre"];
+const STYLES=["Mid-Century Modern","Art Deco","Scandinave","Industriel","Bauhaus","Brutaliste","Autre"];
+const MATS=["Bois massif","Chene","Noyer","Teck","Palissandre","Acajou","Pin","Metal","Laiton","Chrome","Cuivre","Verre","Marbre","Rotin","Cuir","Tissu","Ceramique","Formica","Resine"];
+const CATS=["Nouveautes","Assises","Lampes","Objets decoratifs","Rangement","Tables","Etageres"];
+const SC={
+  draft:{label:"Brouillon",bg:"#222",color:"#777",dot:"#444"},
+  ready:{label:"Pret",bg:GD,color:G,dot:G},
+  publishing:{label:"Publication...",bg:"rgba(96,165,250,.1)",color:"#60a5fa",dot:"#60a5fa"},
+  published:{label:"En ligne",bg:"rgba(52,211,153,.1)",color:"#34d399",dot:"#34d399"},
+  incomplete:{label:"Incomplet",bg:"rgba(251,146,60,.1)",color:"#fb923c",dot:"#fb923c"},
+};
+
+function gid(){return Date.now().toString(36)+Math.random().toString(36).slice(2,7)}
+function getIssues(p){
+  const i=[];
+  if(!p.description||p.description.trim().length<20)i.push("description");
+  if(!p.dimensions.length&&!p.dimensions.width&&!p.dimensions.height)i.push("dimensions");
+  if(!p.materials||p.materials.length===0)i.push("materiaux");
+  if(!p.epoch)i.push("epoque");
+  if(!p.condition)i.push("etat");
+  return i;
+}
+function isComplete(p){return getIssues(p).length===0}
+
+/* ── PIN Modal ── */
+function PinModal({pin,onSuccess,onCancel}){
+  const[val,setVal]=useState(""),[err,setErr]=useState(false);
+  const check=()=>{if(val===pin){onSuccess()}else{setErr(true);setVal("");setTimeout(()=>setErr(false),800)}};
+  const keys=["1","2","3","4","5","6","7","8","9","","0","⌫"];
+  return(
+    <div style={{position:"fixed",inset:0,background:"rgba(0,0,0,.8)",display:"flex",alignItems:"center",justifyContent:"center",zIndex:100}} className="fi">
+      <div style={{background:CB,borderRadius:20,border:"1px solid "+BR,width:"100%",maxWidth:320,margin:"0 16px",padding:32,boxShadow:"0 30px 60px rgba(0,0,0,.6)"}}>
+        <div style={{textAlign:"center",marginBottom:24}}>
+          <div style={{fontSize:28,marginBottom:8}}>🔐</div>
+          <h3 style={{fontSize:15,fontWeight:600,color:TX,letterSpacing:.5}}>Admin</h3>
+          <p style={{fontSize:12,color:TXD,marginTop:4}}>Entre ton code PIN</p>
+        </div>
+        <div style={{display:"flex",justifyContent:"center",gap:10,marginBottom:20}}>
+          {[0,1,2,3].map(i=>(
+            <div key={i} style={{width:12,height:12,borderRadius:"50%",background:val.length>i?(err?"#ef4444":G):"#333",transition:"background .15s"}}/>
+          ))}
+        </div>
+        <div style={{display:"grid",gridTemplateColumns:"repeat(3,1fr)",gap:8,marginBottom:16}}>
+          {keys.map((k,i)=>(
+            <button key={i} onClick={()=>{
+              if(!k)return;
+              if(k==="⌫"){setVal(v=>v.slice(0,-1));}
+              else if(val.length<4){const nv=val+k;setVal(nv);if(nv.length===4)setTimeout(()=>{if(nv===pin)onSuccess();else{setErr(true);setVal("");setTimeout(()=>setErr(false),800)}},120);}
+            }} style={{padding:"14px 0",fontSize:18,fontWeight:500,background:k?"#222":"transparent",border:"1px solid",borderColor:k?"#333":"transparent",borderRadius:10,cursor:k?"pointer":"default",color:TX,transition:"all .1s"}}>
+              {k}
+            </button>
+          ))}
+        </div>
+        <button onClick={onCancel} style={{width:"100%",padding:"10px",fontSize:13,color:"#555",background:"none",border:"none",cursor:"pointer"}}>Annuler</button>
+      </div>
+    </div>
+  );
+}
+
+/* ── Change PIN Modal ── */
+function ChangePinModal({currentPin,onSave,onCancel}){
+  const[step,setStep]=useState("verify"),[old,setOld]=useState(""),[n1,setN1]=useState(""),[n2,setN2]=useState(""),[err,setErr]=useState("");
+  const verify=()=>{if(old===currentPin)setStep("new");else{setErr("Code incorrect");setTimeout(()=>setErr(""),1000);setOld("")}};
+  const save=()=>{if(n1.length<4)return setErr("Minimum 4 chiffres");if(n1!==n2)return setErr("Les codes ne correspondent pas");onSave(n1)};
+  return(
+    <div style={{position:"fixed",inset:0,background:"rgba(0,0,0,.7)",display:"flex",alignItems:"center",justifyContent:"center",zIndex:60}} className="fi">
+      <div style={{background:CB,borderRadius:16,border:"1px solid "+BR,width:"100%",maxWidth:360,margin:"0 16px",padding:24,boxShadow:"0 30px 60px rgba(0,0,0,.6)"}}>
+        <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:20}}>
+          <h3 style={{fontSize:14,fontWeight:600,color:TX}}>{step==="verify"?"Verification":"Nouveau code"}</h3>
+          <button onClick={onCancel} style={{fontSize:18,background:"none",border:"none",cursor:"pointer",color:"#555"}}>&times;</button>
+        </div>
+        {step==="verify"?(
+          <div style={{display:"flex",flexDirection:"column",gap:12}}>
+            <p style={{fontSize:13,color:TXD}}>Entre ton code actuel pour continuer</p>
+            <input type="password" value={old} onChange={e=>setOld(e.target.value)} placeholder="Code actuel" style={inp} maxLength={8}/>
+            {err&&<p style={{fontSize:12,color:"#ef4444"}}>{err}</p>}
+            <button onClick={verify} style={{padding:"10px",background:G,color:"#000",border:"none",borderRadius:8,fontWeight:600,cursor:"pointer"}}>Continuer</button>
+          </div>
+        ):(
+          <div style={{display:"flex",flexDirection:"column",gap:12}}>
+            <input type="password" value={n1} onChange={e=>setN1(e.target.value)} placeholder="Nouveau code (min. 4 chiffres)" style={inp} maxLength={8}/>
+            <input type="password" value={n2} onChange={e=>setN2(e.target.value)} placeholder="Confirmer le nouveau code" style={inp} maxLength={8}/>
+            {err&&<p style={{fontSize:12,color:"#ef4444"}}>{err}</p>}
+            <button onClick={save} style={{padding:"10px",background:G,color:"#000",border:"none",borderRadius:8,fontWeight:600,cursor:"pointer"}}>Sauvegarder</button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function Badge({status}){const c=SC[status]||SC.draft;return <span style={{display:"inline-flex",alignItems:"center",gap:5,padding:"3px 9px",borderRadius:999,fontSize:11,fontWeight:500,background:c.bg,color:c.color}}><span style={{width:5,height:5,borderRadius:"50%",background:c.dot}}/>{c.label}</span>}
+function Field({label,hint,warn,children}){return <div><label style={{display:"block",fontSize:12,fontWeight:500,color:warn?"#fb923c":TXD,marginBottom:4,letterSpacing:.5,textTransform:"uppercase"}}>{label}{hint&&<span style={{color:"#444",fontWeight:400,textTransform:"none",letterSpacing:0}}> {hint}</span>}{warn&&<span style={{color:"#fb923c"}}> — manquant</span>}</label>{children}</div>}
+
+/* ── IssueBar ── */
+function IssueBar({issues}){
+  if(!issues.length)return null;
+  return(
+    <div style={{background:"rgba(251,146,60,.08)",border:"1px solid rgba(251,146,60,.2)",borderRadius:8,padding:"10px 14px",display:"flex",alignItems:"center",gap:10,flexWrap:"wrap"}}>
+      <span style={{fontSize:11,color:"#fb923c",fontWeight:600,letterSpacing:.3}}>A COMPLETER :</span>
+      {issues.map(i=><span key={i} style={{fontSize:11,color:"#fb923c",background:"rgba(251,146,60,.12)",padding:"2px 8px",borderRadius:4}}>{i.toUpperCase()}</span>)}
+    </div>
+  );
+}
+
+/* ── TagSelect ── */
+function TagSelect({label,options,selected,onChange}){
+  return(
+    <div>
+      <label style={{display:"block",fontSize:12,fontWeight:500,color:TXD,marginBottom:8,letterSpacing:.5,textTransform:"uppercase"}}>{label}{selected.length===0&&<span style={{color:"#fb923c"}}> — manquant</span>}</label>
+      <div style={{display:"flex",flexWrap:"wrap",gap:6}}>
+        {options.map(o=>{
+          const on=selected.includes(o);
+          return(
+            <button key={o} onClick={()=>onChange(on?selected.filter(x=>x!==o):[...selected,o])}
+              style={{padding:"5px 12px",fontSize:12,borderRadius:6,border:"1px solid",borderColor:on?G:BR,background:on?GD:"transparent",color:on?G:TXD,cursor:"pointer",transition:"all .12s"}}>
+              {o}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+/* ── Photo Editor ── */
+function PhotoEditor({photo,onSave,onCancel}){
+  const cvr=useRef(null),mkr=useRef(null),imgr=useRef(null);
+  const[painting,setPainting]=useState(false),[bs,setBs]=useState(30),[cleaning,setCleaning]=useState(false),[done,setDone]=useState(false);
+  useEffect(()=>{const img=new Image();img.onload=()=>{imgr.current=img;const c=cvr.current,m=mkr.current;const mw=Math.min(880,window.innerWidth-80),s=Math.min(mw/img.width,580/img.height,1);const w=Math.round(img.width*s),h=Math.round(img.height*s);c.width=w;c.height=h;m.width=w;m.height=h;c.getContext("2d").drawImage(img,0,0,w,h);m.getContext("2d").clearRect(0,0,w,h)};img.src=photo.url},[photo.url]);
+  const gp=e=>{const r=cvr.current.getBoundingClientRect();return{x:(e.touches?e.touches[0].clientX:e.clientX)-r.left,y:(e.touches?e.touches[0].clientY:e.clientY)-r.top}};
+  const dn=e=>{e.preventDefault();setPainting(true);const p=gp(e);const m=mkr.current.getContext("2d");m.beginPath();m.arc(p.x,p.y,bs/2,0,Math.PI*2);m.fillStyle="rgba(255,0,0,0.6)";m.fill()};
+  const mv=e=>{e.preventDefault();if(!painting)return;const p=gp(e);const m=mkr.current.getContext("2d");m.beginPath();m.arc(p.x,p.y,bs/2,0,Math.PI*2);m.fillStyle="rgba(255,0,0,0.6)";m.fill()};
+  const up=()=>setPainting(false);
+  const clean=async()=>{
+    setCleaning(true);
+    const c=cvr.current,m=mkr.current,img=imgr.current;
+    const ctx=c.getContext("2d"),mctx=m.getContext("2d");
+    const md=mctx.getImageData(0,0,c.width,c.height);
+    const id=ctx.getImageData(0,0,c.width,c.height);
+    for(let i=0;i<md.data.length;i+=4){
+      if(md.data[i]>100&&md.data[i+3]>50){
+        const x=(i/4)%c.width,y=Math.floor((i/4)/c.width);
+        const r=Math.max(30,bs);
+        let sr=0,sg=0,sb=0,sc=0;
+        for(let dy=-r;dy<=r;dy+=4){for(let dx=-r;dx<=r;dx+=4){
+          const nx=x+dx,ny=y+dy;
+          if(nx<0||nx>=c.width||ny<0||ny>=c.height)continue;
+          const ni=(ny*c.width+nx)*4;
+          if(md.data[ni+3]<20){sr+=id.data[ni];sg+=id.data[ni+1];sb+=id.data[ni+2];sc++;}
+        }}
+        if(sc>0){id.data[i]=sr/sc;id.data[i+1]=sg/sc;id.data[i+2]=sb/sc;}
+      }
+    }
+    ctx.putImageData(id,0,0);
+    mctx.clearRect(0,0,c.width,c.height);
+    setCleaning(false);setDone(true);
+  };
+  return(
+    <div style={{position:"fixed",inset:0,background:"rgba(0,0,0,.9)",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",zIndex:200}} className="fi">
+      <div style={{background:CB,borderRadius:12,border:"1px solid "+BR,padding:16,maxWidth:"95vw"}}>
+        <div style={{display:"flex",alignItems:"center",gap:12,marginBottom:10,flexWrap:"wrap"}}>
+          <span style={{fontSize:13,color:TX,fontWeight:500}}>Editeur photo</span>
+          <input type="range" min={10} max={80} value={bs} onChange={e=>setBs(+e.target.value)} style={{width:80}}/>
+          <span style={{fontSize:11,color:TXD}}>Taille pinceau: {bs}px</span>
+          <button onClick={clean} disabled={cleaning} style={{padding:"6px 14px",fontSize:11,fontWeight:600,background:G,color:"#000",border:"none",borderRadius:7,cursor:"pointer",opacity:cleaning?.6:1}}>
+            {cleaning?<span><span className="sp">⚙</span> Nettoyage...</span>:"Nettoyer le fond"}
+          </button>
+          <div style={{width:1,height:18,background:BR}}/>
+          <button onClick={onCancel} style={{padding:"6px 12px",fontSize:11,color:"#ef4444",background:"rgba(239,68,68,.1)",border:"none",borderRadius:7,cursor:"pointer"}}>Annuler</button>
+          {done&&<button onClick={()=>onSave({...photo,url:cvr.current.toDataURL("image/jpeg",.95)})} style={{padding:"6px 16px",fontSize:11,fontWeight:600,color:"#000",background:"#34d399",border:"none",borderRadius:7,cursor:"pointer"}}>✓ Appliquer</button>}
+        </div>
+        <p style={{color:"#444",fontSize:11,marginBottom:8}}>Peignez sur les traces du fond, puis "Nettoyer le fond"</p>
+        <div style={{borderRadius:8,overflow:"hidden",border:"1px solid "+BR,position:"relative"}}>
+          <canvas ref={cvr} className="ec" onMouseDown={dn} onMouseMove={mv} onMouseUp={up} onMouseLeave={up} onTouchStart={dn} onTouchMove={mv} onTouchEnd={up} style={{display:"block"}}/>
+          <canvas ref={mkr} style={{position:"absolute",top:0,left:0,pointerEvents:"none",opacity:.5}}/>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ── PhotoZone ── */
+function PhotoZone({photos,onAdd,onRemove,onUpdate}){
+  const ref=useRef(null);
+  const[editing,setEditing]=useState(null);
+  const add=e=>{
+    const files=Array.from(e.target.files||[]);
+    files.forEach(f=>{
+      const r=new FileReader();
+      r.onload=ev=>onAdd({id:gid(),name:f.name,url:ev.target.result});
+      r.readAsDataURL(f);
+    });
+    e.target.value="";
+  };
+  return(
+    <div>
+      <label style={{display:"block",fontSize:12,fontWeight:500,color:TXD,marginBottom:8,letterSpacing:.5,textTransform:"uppercase"}}>Photos</label>
+      <div style={{display:"flex",flexWrap:"wrap",gap:8}}>
+        {photos.map((p,i)=>(
+          <div key={p.id} style={{position:"relative",width:80,height:80,borderRadius:8,overflow:"hidden",border:"1px solid "+BR}}>
+            <img src={p.url} alt={p.name} style={{width:"100%",height:"100%",objectFit:"cover"}}/>
+            {i===0&&<span style={{position:"absolute",top:2,left:2,background:"rgba(196,155,85,.85)",color:"#000",fontSize:8,padding:"1px 4px",borderRadius:3,fontWeight:700}}>COVER</span>}
+            <div style={{position:"absolute",inset:0,background:"rgba(0,0,0,0)",display:"flex",alignItems:"center",justifyContent:"center",gap:4,opacity:0,transition:"all .15s"}}
+              onMouseEnter={e=>{e.currentTarget.style.background="rgba(0,0,0,.55)";e.currentTarget.style.opacity=1}}
+              onMouseLeave={e=>{e.currentTarget.style.background="rgba(0,0,0,0)";e.currentTarget.style.opacity=0}}>
+              <button onClick={()=>setEditing(p)} style={{background:"rgba(255,255,255,.15)",border:"none",borderRadius:4,color:"#fff",fontSize:11,padding:"3px 6px",cursor:"pointer"}}>✏</button>
+              <button onClick={()=>onRemove(p.id)} style={{background:"rgba(239,68,68,.3)",border:"none",borderRadius:4,color:"#fff",fontSize:11,padding:"3px 6px",cursor:"pointer"}}>✕</button>
+            </div>
+          </div>
+        ))}
+        <button onClick={()=>ref.current.click()} style={{width:80,height:80,border:"1px dashed #333",borderRadius:8,background:"transparent",color:"#444",fontSize:22,cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"center"}}>+</button>
+        <input ref={ref} type="file" accept="image/*" multiple onChange={add} style={{display:"none"}}/>
+      </div>
+      {editing&&<PhotoEditor photo={editing} onSave={u=>{onUpdate(u);setEditing(null)}} onCancel={()=>setEditing(null)}/>}
+    </div>
+  );
+}
+
+/* ══════════════════════════════════════
+   PRODUCT FORM
+══════════════════════════════════════ */
+function Form({product,onSave,onPublish,onCancel,unlocked}){
+  const isAdmin=unlocked;
+  const[f,setF]=useState(product||{id:gid(),name:"",category:"",epoch:"",style:"",materials:[],condition:"",dimensions:{length:"",width:"",height:""},price:"",purchasePrice:"",photos:[],description:"",tags:"",notes:"",status:"draft",createdAt:new Date().toISOString()});
+  const[aiL,setAiL]=useState(false);
+  const u=(k,v)=>setF(p=>({...p,[k]:v}));
+  const ud=(k,v)=>setF(p=>({...p,dimensions:{...p.dimensions,[k]:v}}));
+  const issues=getIssues(f);
+
+  const gen=async()=>{
+    setAiL(true);
+    await new Promise(r=>setTimeout(r,900));
+    const nm=f.name||"Cette piece";
+    const e=f.epoch||"";
+    const m=f.materials||[];
+    const cat=(f.category||"").toLowerCase();
+    const isAssise=cat.includes("assise")||cat.includes("fauteuil")||cat.includes("canape")||cat.includes("chaise");
+    const isMeuble=cat.includes("rangement")||cat.includes("table")||cat.includes("etagere");
+
+    const intros={
+      "1920s Art Deco":["Issue du courant Art Deco dans toute sa splendeur, ","Typique du raffinement geometrique des annees 20, ","Dans la grande tradition ornementale Art Deco, "],
+      "1950s Mid-Century":["Emblematique du design Mid-Century qui a redessine nos interieurs apres-guerre, ","Le Mid-Century Modern a produit peu de pieces aussi reussies — ","Avec ses lignes epurees et sa fonctionnalite assumee, "],
+      "1960s":["Les annees 60 ont tout change en matiere de design, et ","Produit d'une decennie ou l'audace etait de mise, ","L'optimisme des sixties est entierement incarne dans "],
+      "1970s Space Age":["Le Space Age a libere les formes et les couleurs — ","Dans l'esprit experimental des seventies, ","Rarement le design a-t-il ete aussi audacieux qu'en cette periode, et "],
+      "1980s Postmoderne":["Le postmodernisme des annees 80 avait quelque chose d'irreverent, et ","Typique d'une decade ou le design s'autorisait tout, ","L'irreverence formelle des annees 80 est parfaitement capturee dans "],
+      "Moderne (2000s-2020s)":["Contemporain et deja intemporel, ","Le design du XXIe siecle sait allier minimalisme et caractere — ","Une piece de notre epoque qui s'inscrira parfaitement dans un interieur actuel, "],
+    };
+
+    const baseIntro=intros[e]?intros[e][Math.floor(Math.random()*intros[e].length)]:"";
+    const matPhrase=m.length>0?`realise${isAssise?"e":""} en ${m.slice(0,3).join(", ").toLowerCase()}, `:"";
+    const epochPhrase=e&&!baseIntro?`des ${e}, `:"";
+
+    const corps=[
+      `${baseIntro}${nm.toLowerCase()} est une de ces acquisitions qui transforment un espace. ${matPhrase?`Confectionne${isAssise?"e":""} ${matPhrase}il${isAssise?"le":""} allie robustesse et sens esthetique avec une coherence rare.`:"Sa presence dans un interieur ne passe pas inapercue."} On y retrouve le soin du detail et la qualite de fabrication propres aux pieces qui perdurent — bien au-dela des tendances.`,
+      `${baseIntro}${nm.toLowerCase()} ${epochPhrase}${matPhrase}se distingue par la clarte de ses lignes et la qualite de son execution. ${isMeuble?"Son volume est genereux sans etre envahissant — un equilibre que peu de pieces atteignent.":""} ${isAssise?"Le confort est au rendez-vous, mais c'est sa silhouette qui marque les esprits en premier.":""} Une piece a la fois fonctionnelle et pleine de caractere.`,
+      `Il y a dans ${nm.toLowerCase()} quelque chose d'immediatement juste — une proportion, une ligne, une matiere qui resiste au temps. ${m.length>0?`Le choix du ${m[0].toLowerCase()} n'est pas anodin : il confere a la piece a la fois sa solidite et son elegance naturelle.`:""} ${e?`Que ce soit pour habiller un interieur entierement contemporain ou pour enrichir un ensemble de pieces ${e}, elle trouve sa place sans effort.`:""} Difficile a trouver dans cet etat sur le marche.`,
+    ];
+
+    u("description",corps[Math.floor(Math.random()*corps.length)]);
+    setAiL(false);
+  };
+
+  const mg=isAdmin&&f.price&&f.purchasePrice?(((f.price-f.purchasePrice)/f.purchasePrice)*100).toFixed(0):null;
+
+  return(
+    <div style={{position:"fixed",inset:0,background:"rgba(0,0,0,.65)",display:"flex",alignItems:"flex-start",justifyContent:"center",zIndex:50,overflowY:"auto",padding:"28px 0"}} className="fi">
+      <div style={{background:CB,borderRadius:16,boxShadow:"0 30px 60px rgba(0,0,0,.6)",width:"100%",maxWidth:740,margin:"0 16px",overflow:"hidden",border:"1px solid "+BR}}>
+        <div style={{padding:"16px 22px",borderBottom:"1px solid "+BR,display:"flex",alignItems:"center",justifyContent:"space-between",background:"#141414"}}>
+          <div>
+            <h2 style={{color:TX,fontSize:15,fontWeight:600}}>{product?"Modifier la piece":"Nouvelle piece"}</h2>
+            {product?.imported&&<p style={{fontSize:10,color:"#fb923c",marginTop:1,letterSpacing:.3}}>IMPORTE DEPUIS SHOPIFY</p>}
+          </div>
+          <button onClick={onCancel} style={{color:"#555",fontSize:20,background:"none",border:"none",cursor:"pointer"}}>&times;</button>
+        </div>
+        <div className="sc" style={{padding:22,display:"flex",flexDirection:"column",gap:18}}>
+          {issues.length>0&&<IssueBar issues={issues}/>}
+          <PhotoZone photos={f.photos} onAdd={p=>u("photos",[...f.photos,p])} onRemove={id=>u("photos",f.photos.filter(p=>p.id!==id))} onUpdate={up=>u("photos",f.photos.map(p=>p.id===up.id?up:p))}/>
+          <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:12}}>
+            <div style={{gridColumn:"1/-1"}}><Field label="Nom de la piece"><input value={f.name} onChange={e=>u("name",e.target.value)} placeholder="Ex : Fauteuil bridge Art Deco" style={inp}/></Field></div>
+            <Field label="Categorie"><select value={f.category} onChange={e=>u("category",e.target.value)} style={sel}><option value="">—</option>{CATS.map(c=><option key={c}>{c}</option>)}</select></Field>
+            <Field label="Epoque" warn={!f.epoch}><select value={f.epoch} onChange={e=>u("epoch",e.target.value)} style={{...sel,borderColor:!f.epoch?"rgba(251,146,60,.4)":BR}}><option value="">—</option>{EPOCHS.map(e=><option key={e}>{e}</option>)}</select></Field>
+            <Field label="Style"><select value={f.style} onChange={e=>u("style",e.target.value)} style={sel}><option value="">—</option>{STYLES.map(s=><option key={s}>{s}</option>)}</select></Field>
+            <Field label="Condition" hint="— defauts, usures, particularites"><textarea value={f.condition} onChange={e=>u("condition",e.target.value)} rows={2} placeholder="Ex : Legere egratignure sur le pied droit, tissu d'origine en bon etat, patine naturelle..." style={{...inp,resize:"none"}}/></Field>
+          </div>
+          <TagSelect label="Materiaux" options={MATS} selected={f.materials} onChange={v=>u("materials",v)}/>
+          <Field label="Dimensions (pouces)" hint="— optionnel">
+            <div style={{display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:8}}>
+              {[["length","Largeur"],["width","Profondeur"],["height","Hauteur"]].map(([k,l])=>(
+                <div key={k}>
+                  <input type="number" step="0.5" value={f.dimensions[k]} onChange={e=>ud(k,e.target.value)} placeholder={l} style={inp}/>
+                  <span style={{fontSize:10,color:"#444",marginTop:2,display:"block"}}>{l} (po)</span>
+                </div>
+              ))}
+            </div>
+          </Field>
+
+          <div style={{display:"grid",gridTemplateColumns:isAdmin?"1fr 1fr":"1fr",gap:12}}>
+            <Field label="Prix de vente (CAD)"><input type="number" value={f.price} onChange={e=>u("price",e.target.value)} placeholder="0" style={inp}/></Field>
+            {isAdmin&&(
+              <Field label="Prix d'achat (CAD)" hint="— prive admin">
+                <input type="number" value={f.purchasePrice} onChange={e=>u("purchasePrice",e.target.value)} placeholder="0" style={inp}/>
+                {mg!==null&&<p style={{fontSize:11,marginTop:3,color:"#34d399",fontWeight:500}}>Marge {mg}% · {f.price-f.purchasePrice} CAD</p>}
+              </Field>
+            )}
+          </div>
+
+          <div>
+            <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:6}}>
+              <label style={{fontSize:12,fontWeight:500,color:(!f.description||f.description.length<20)?"#fb923c":TXD,letterSpacing:.5,textTransform:"uppercase"}}>
+                Description{(!f.description||f.description.length<20)?" — manquant":""}
+              </label>
+              <button onClick={gen} disabled={aiL} style={{padding:"6px 14px",background:G,color:"#000",fontSize:11,fontWeight:600,borderRadius:999,border:"none",cursor:"pointer",opacity:aiL?.5:1,letterSpacing:.3}}>
+                {aiL?<span><span className="sp">⚙</span> GENERATION...</span>:"✨ GENERER AVEC L'IA"}
+              </button>
+            </div>
+            <textarea value={f.description} onChange={e=>u("description",e.target.value)} rows={5} placeholder="Description ou generez avec l'IA..." style={{...inp,resize:"vertical",borderColor:(!f.description||f.description.length<20)?"rgba(251,146,60,.35)":BR}}/>
+          </div>
+          <Field label="Tags" hint="— separes par des virgules"><input value={f.tags} onChange={e=>u("tags",e.target.value)} placeholder="vintage, mid-century, fauteuil..." style={inp}/></Field>
+          <Field label="Notes internes" hint="— non publiees"><textarea value={f.notes} onChange={e=>u("notes",e.target.value)} rows={2} placeholder="Notes privees..." style={{...inp,resize:"none"}}/></Field>
+        </div>
+        <div style={{padding:"12px 22px",background:"#141414",borderTop:"1px solid "+BR,display:"flex",justifyContent:"space-between",alignItems:"center"}}>
+          <button onClick={onCancel} style={{padding:"8px 14px",fontSize:13,color:"#555",background:"none",border:"none",cursor:"pointer"}}>Annuler</button>
+          <div style={{display:"flex",gap:8}}>
+            <button onClick={()=>onSave({...f,status:f.imported&&f.status==="published"?"published":"draft"})} style={{padding:"9px 16px",fontSize:13,fontWeight:500,color:TXD,background:"#222",border:"1px solid "+BR,borderRadius:8,cursor:"pointer"}}>Sauvegarder</button>
+            {f.imported&&f.status==="published"
+              ?<button onClick={()=>(onPublish||onSave)({...f,status:"published"})} style={{padding:"9px 18px",fontSize:13,fontWeight:600,color:"#000",background:"#34d399",border:"none",borderRadius:8,cursor:"pointer"}}>🚀 Mettre a jour Shopify</button>
+              :<button onClick={()=>onSave({...f,status:"ready"})} style={{padding:"9px 18px",fontSize:13,fontWeight:600,color:"#000",background:G,border:"none",borderRadius:8,cursor:"pointer"}}>Pret a publier</button>
+            }
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ── Card ── */
+function Card({product:p,unlocked,onEdit,onPublish,onDelete}){
+  const[hov,setHov]=useState(false);
+  const mp=p.photos?.[0];
+  const issues=getIssues(p);
+  return(
+    <div style={{background:CB,borderRadius:12,border:"1px solid "+BR,overflow:"hidden",cursor:"pointer",transition:"all .2s",transform:hov?"translateY(-2px)":"none",boxShadow:hov?"0 8px 24px rgba(0,0,0,.4)":"none"}}
+      onMouseEnter={()=>setHov(true)} onMouseLeave={()=>setHov(false)} onClick={()=>onEdit(p)}>
+      <div style={{aspectRatio:"4/3",background:"#111",position:"relative",overflow:"hidden"}}>
+        {mp?<img src={mp.url} alt={p.name} style={{width:"100%",height:"100%",objectFit:"cover",transition:"transform .3s",transform:hov?"scale(1.04)":"scale(1)"}}/>
+          :<div style={{width:"100%",height:"100%",display:"flex",alignItems:"center",justifyContent:"center",color:"#2a2a2a",fontSize:44}}>🪑</div>}
+        <div style={{position:"absolute",top:7,right:7}}><Badge status={issues.length>0&&p.status==="published"?"incomplete":p.status}/></div>
+        {issues.length>0&&(
+          <div style={{position:"absolute",bottom:0,left:0,right:0,background:"linear-gradient(transparent,rgba(0,0,0,.7))",padding:"10px 8px 6px"}}>
+            <div style={{display:"flex",gap:4,flexWrap:"wrap"}}>
+              {issues.map(i=><span key={i} style={{fontSize:9,color:"#fb923c",background:"rgba(251,146,60,.15)",border:"1px solid rgba(251,146,60,.2)",padding:"2px 5px",borderRadius:3,letterSpacing:.3}}>{i.toUpperCase()}</span>)}
+            </div>
+          </div>
+        )}
+        <div style={{position:"absolute",top:7,left:7,display:"flex",gap:4"}}>
+          {p.photos?.length>0&&<span style={{background:"rgba(0,0,0,.6)",color:"#888",fontSize:10,padding:"2px 6px",borderRadius:4}}>📷 {p.photos.length}</span>}
+        </div>
+      </div>
+      <div style={{padding:"12px 14px"}}>
+        <p style={{fontSize:13,fontWeight:600,color:TX,marginBottom:4,lineHeight:1.3}} className="lc2">{p.name||<span style={{color:"#444"}}>Sans nom</span>}</p>
+        <p style={{fontSize:11,color:TXD,marginBottom:8}}>{p.epoch||"Epoque non definie"}</p>
+        <div style={{display:"flex",alignItems:"center",justifyContent:"space-between"}}>
+          <span style={{fontSize:14,fontWeight:700,color:G}}>{p.price?p.price+" CAD":""}</span>
+          <div style={{display:"flex",gap:6}} onClick={e=>e.stopPropagation()}>
+            {p.status==="ready"&&(
+              <button onClick={()=>onPublish(p.id)} style={{padding:"4px 10px",fontSize:11,fontWeight:600,background:G,color:"#000",border:"none",borderRadius:6,cursor:"pointer"}}>↑ Publier</button>
+            )}
+            <button onClick={()=>onDelete(p.id)} style={{padding:"4px 8px",fontSize:11,color:"#555",background:"transparent",border:"1px solid #2a2a2a",borderRadius:6,cursor:"pointer"}}>✕</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ── Stats ── */
+function Stats({products:ps,unlocked}){
+  const d=ps.filter(p=>p.status==="draft").length;
+  const r=ps.filter(p=>p.status==="ready").length;
+  const pub=ps.filter(p=>p.status==="published").length;
+  const inc=ps.filter(p=>!isComplete(p)).length;
+  const tv=ps.reduce((s,p)=>s+(+p.price||0),0);
+  const tm=ps.reduce((s,p)=>s+((+p.price||0)-(+p.purchasePrice||0)),0);
+  const items=[
+    {l:"Total",v:ps.length,i:"🪑"},
+    {l:"Brouillons",v:d,i:"📝"},
+    {l:"Prets",v:r,i:"✅"},
+    {l:"En ligne",v:pub,i:"🌐"},
+    {l:"A completer",v:inc,i:"⚠️",warn:inc>0},
+  ];
+  return(
+    <div style={{display:"grid",gridTemplateColumns:"repeat(5,1fr)",gap:10,marginBottom:20}}>
+      {items.map(({l,v,i,warn})=>(
+        <div key={l} style={{background:CB,borderRadius:10,border:"1px solid"+(warn&&v>0?"rgba(251,146,60,.3)":BR),padding:"14px 16px",textAlign:"center"}}>
+          <div style={{fontSize:20,marginBottom:4}}>{i}</div>
+          <div style={{fontSize:22,fontWeight:700,color:warn&&v>0?"#fb923c":TX}}>{v}</div>
+          <div style={{fontSize:11,color:TXD,letterSpacing:.3}}>{l}</div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/* ══════════════════════════════════════
+   MARKETING VIEW
+══════════════════════════════════════ */
+function MarketingView({backendUrl}){
+  const[tab,setTab]=useState("subs");
+  const[subs,setSubs]=useState([]);
+  const[campaigns,setCampaigns]=useState([]);
+  const[loading,setLoading]=useState(false);
+  const[subject,setSubject]=useState("");
+  const[content,setContent]=useState("");
+  const[testEmail,setTestEmail]=useState("");
+  const[newEmail,setNewEmail]=useState("");
+  const[newName,setNewName]=useState("");
+  const[msg,setMsg]=useState("");
+
+  const notify=(m,ok=true)=>{setMsg(m);setTimeout(()=>setMsg(""),3500)};
+
+  useEffect(()=>{
+    fetch(backendUrl+"/api/marketing/subscribers").then(r=>r.json()).then(d=>setSubs(d.subscribers||[])).catch(()=>{});
+    fetch(backendUrl+"/api/marketing/campaigns").then(r=>r.json()).then(d=>setCampaigns(d.campaigns||[])).catch(()=>{});
+  },[]);
+
+  const addSub=async()=>{
+    if(!newEmail)return;
+    try{
+      await fetch(backendUrl+"/api/marketing/subscribers",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({email:newEmail,name:newName})});
+      setSubs(s=>[{email:newEmail,name:newName,active:true,added_at:new Date().toISOString()},...s]);
+      setNewEmail("");setNewName("");
+      notify("Abonne ajoute ✓");
+    }catch(e){notify("Erreur : "+e.message,false);}
+  };
+
+  const removeSub=async(email)=>{
+    await fetch(backendUrl+"/api/marketing/subscribers/"+encodeURIComponent(email),{method:"DELETE"});
+    setSubs(s=>s.filter(x=>x.email!==email));
+    notify("Abonne retire ✓");
+  };
+
+  const sendCampaign=async(isTest)=>{
+    if(!subject||!content)return notify("Sujet et contenu requis");
+    if(isTest&&!testEmail)return notify("Entre un email de test");
+    setLoading(true);
+    try{
+      const body={subject,content,campaignId:gid()};
+      if(isTest)body.testEmail=testEmail;
+      const r=await fetch(backendUrl+"/api/marketing/send",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+      const d=await r.json();
+      if(!r.ok)throw new Error(d.error);
+      notify(isTest?"Email test envoye ✓":`Campagne envoyee a ${d.sent} abonnes ✓`);
+      if(!isTest){setSubject("");setContent("");fetch(backendUrl+"/api/marketing/campaigns").then(r=>r.json()).then(d=>setCampaigns(d.campaigns||[]));}
+    }catch(e){notify("Erreur : "+e.message,false);}
+    setLoading(false);
+  };
+
+  const tabs=[["subs","Abonnes"],["compose","Composer"],["history","Historique"]];
+
+  return(
+    <div style={{maxWidth:860,margin:"0 auto",padding:"0 16px 40px"}}>
+      {msg&&<div style={{position:"fixed",bottom:24,right:24,background:CB,border:"1px solid "+BR,borderRadius:10,padding:"12px 20px",fontSize:13,color:TX,boxShadow:"0 8px 24px rgba(0,0,0,.4)",zIndex:99}}>{msg}</div>}
+      <div style={{display:"flex",gap:4,background:CB,borderRadius:8,border:"1px solid "+BR,padding:3,marginBottom:20,width:"fit-content"}}>
+        {tabs.map(([k,l])=>(
+          <button key={k} onClick={()=>setTab(k)} style={{padding:"7px 18px",fontSize:12,borderRadius:6,border:"none",cursor:"pointer",fontWeight:tab===k?600:400,background:tab===k?G:"transparent",color:tab===k?"#000":TXD,transition:"all .12s"}}>
+            {l}{k==="subs"&&` (${subs.length})`}
+          </button>
+        ))}
+      </div>
+
+      {tab==="subs"&&(
+        <div style={{display:"flex",flexDirection:"column",gap:16}}>
+          <div style={{background:CB,borderRadius:12,border:"1px solid "+BR,padding:20}}>
+            <h3 style={{fontSize:13,fontWeight:600,color:TX,marginBottom:14}}>Ajouter un abonne</h3>
+            <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
+              <input value={newEmail} onChange={e=>setNewEmail(e.target.value)} placeholder="Email" style={{...inp,flex:2,minWidth:180}}/>
+              <input value={newName} onChange={e=>setNewName(e.target.value)} placeholder="Nom (optionnel)" style={{...inp,flex:1,minWidth:120}}/>
+              <button onClick={addSub} style={{padding:"10px 18px",background:G,color:"#000",border:"none",borderRadius:8,fontWeight:600,cursor:"pointer",whiteSpace:"nowrap"}}>+ Ajouter</button>
+            </div>
+          </div>
+          <div style={{background:CB,borderRadius:12,border:"1px solid "+BR,overflow:"hidden"}}>
+            {subs.length===0?<p style={{padding:20,color:TXD,fontSize:13}}>Aucun abonne pour l'instant.</p>:
+              subs.map(s=>(
+                <div key={s.email} style={{display:"flex",alignItems:"center",justifyContent:"space-between",padding:"12px 16px",borderBottom:"1px solid "+BR}}>
+                  <div>
+                    <p style={{fontSize:13,color:TX,fontWeight:500}}>{s.name||"—"}</p>
+                    <p style={{fontSize:11,color:TXD}}>{s.email}</p>
+                  </div>
+                  <button onClick={()=>removeSub(s.email)} style={{padding:"4px 10px",fontSize:11,color:"#ef4444",background:"rgba(239,68,68,.08)",border:"1px solid rgba(239,68,68,.2)",borderRadius:6,cursor:"pointer"}}>Retirer</button>
+                </div>
+              ))
+            }
+          </div>
+        </div>
+      )}
+
+      {tab==="compose"&&(
+        <div style={{display:"flex",flexDirection:"column",gap:14}}>
+          <div style={{background:CB,borderRadius:12,border:"1px solid "+BR,padding:20}}>
+            <Field label="Sujet"><input value={subject} onChange={e=>setSubject(e.target.value)} placeholder="Ex : Nouvelles arrivages — Avril 2026" style={inp}/></Field>
+            <div style={{marginTop:14}}>
+              <Field label="Contenu de l'email">
+                <textarea value={content} onChange={e=>setContent(e.target.value)} rows={10} placeholder={"Bonjour,\n\nVoici nos dernieres acquisitions...\n\nA bientot,\nL'equipe Artelier Saint"} style={{...inp,resize:"vertical"}}/>
+              </Field>
+            </div>
+            <div style={{marginTop:14,display:"flex",alignItems:"center",gap:8,flexWrap:"wrap"}}>
+              <input value={testEmail} onChange={e=>setTestEmail(e.target.value)} placeholder="Email de test" style={{...inp,maxWidth:220}}/>
+              <button onClick={()=>sendCampaign(true)} disabled={loading} style={{padding:"9px 16px",fontSize:12,fontWeight:600,background:"#333",color:TX,border:"1px solid "+BR,borderRadius:8,cursor:"pointer"}}>Envoyer un test</button>
+              <button onClick={()=>sendCampaign(false)} disabled={loading||subs.length===0} style={{padding:"9px 18px",fontSize:12,fontWeight:600,background:G,color:"#000",border:"none",borderRadius:8,cursor:"pointer",opacity:(loading||subs.length===0)?.5:1}}>
+                {loading?"Envoi en cours...":"📨 Envoyer a tous ("+subs.filter(s=>s.active!==false).length+")"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {tab==="history"&&(
+        <div style={{background:CB,borderRadius:12,border:"1px solid "+BR,overflow:"hidden"}}>
+          {campaigns.length===0?<p style={{padding:20,color:TXD,fontSize:13}}>Aucune campagne envoyee.</p>:
+            campaigns.map(c=>(
+              <div key={c.id} style={{padding:"14px 16px",borderBottom:"1px solid "+BR}}>
+                <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start"}}>
+                  <div>
+                    <p style={{fontSize:13,fontWeight:600,color:TX}}>{c.subject}</p>
+                    <p style={{fontSize:11,color:TXD,marginTop:2}}>{c.sent_at?new Date(c.sent_at).toLocaleDateString("fr-CA",{year:"numeric",month:"long",day:"numeric"}):""} · {c.recipient_count||0} destinataires</p>
+                  </div>
+                  <span style={{fontSize:11,color:"#34d399",background:"rgba(52,211,153,.1)",padding:"3px 8px",borderRadius:4}}>Envoyee</span>
+                </div>
+              </div>
+            ))
+          }
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ══════════════════════════════════════
+   APP PRINCIPALE
+══════════════════════════════════════ */
+function App(){
+  const[ps,setPs]=useState([]);
+  const[view,setView]=useState("inventory");
+  const[filter,setFilter]=useState("all");
+  const[search,setSearch]=useState("");
+  const[showForm,setShowForm]=useState(false);
+  const[editing,setEditing]=useState(null);
+  const[syncing,setSyncing]=useState(false);
+  const[backendOk,setBackendOk]=useState(false);
+  const[showImport,setShowImport]=useState(false);
+  const[showSettings,setShowSettings]=useState(false);
+  const[unlocked,setUnlocked]=useState(false);
+  const[showPinModal,setShowPinModal]=useState(false);
+  const[showChangePinModal,setShowChangePinModal]=useState(false);
+  const[pin,setPin]=useState(DEFAULT_PIN);
+  const[toast,setToast]=useState("");
+
+  const notify=m=>{setToast(m);setTimeout(()=>setToast(""),3000)};
+
+  useEffect(()=>{
+    (async()=>{
+      setSyncing(true);
+      try{
+        const r=await fetch(BACKEND_URL+"/api/products");
+        if(r.ok){
+          const d=await r.json();
+          setPs(d.products||[]);
+          setBackendOk(true);
+        }else throw new Error();
+      }catch{
+        setPs([
+          {id:"d1",name:"Paire de fauteuils bridge Art Deco",category:"Assises",epoch:"1920s Art Deco",style:"Art Deco",materials:["Bois massif","Tissu"],condition:"Bon - Traces d'usage",dimensions:{length:"22",width:"20",height:"31"},price:"850",purchasePrice:"320",photos:[],description:"Magnifique paire de fauteuils bridge Art Deco des annees 1920.",tags:"art deco, fauteuil, bridge, vintage",notes:"",status:"ready",createdAt:new Date().toISOString()},
+          {id:"d2",name:"Table basse ovale en teck",category:"Tables",epoch:"1960s",style:"Scandinave",materials:["Teck"],condition:"Tres bon",dimensions:{length:"47",width:"24",height:"16"},price:"480",purchasePrice:"150",photos:[],description:"Superbe table basse ovale en teck des annees 1960.",tags:"scandinave, teck, table basse, 1960",notes:"",status:"draft",createdAt:new Date().toISOString()},
+        ]);
+        setBackendOk(false);
+      }finally{setSyncing(false)}
+    })();
+  },[]);
+
+  /* ── Sauvegarder un produit ── */
+  const save=async p=>{
+    setPs(prev=>{const i=prev.findIndex(x=>x.id===p.id);if(i>=0){const u=[...prev];u[i]=p;return u}return[...prev,p]});
+    setShowForm(false);setEditing(null);
+    try{await fetch(BACKEND_URL+"/api/products",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(p)})}
+    catch(e){console.warn("Sync save:",e.message)}
+  };
+
+  /* ── Supprimer un produit ── */
+  const deleteProduct=async id=>{
+    if(!window.confirm("Supprimer cette piece ?"))return;
+    setPs(prev=>prev.filter(p=>p.id!==id));
+    try{await fetch(BACKEND_URL+"/api/products/"+id,{method:"DELETE"})}
+    catch(e){console.warn("Sync delete:",e.message)}
+  };
+
+  /* ── Publier sur Shopify (depuis la carte) ── */
+  const pub=async id=>{
+    const product=ps.find(x=>x.id===id);
+    if(!product)return;
+    setPs(p=>p.map(x=>x.id===id?{...x,status:"publishing"}:x));
+    try{
+      const r=await fetch(BACKEND_URL+"/api/shopify/publish",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(product)});
+      const d=await r.json();
+      if(!r.ok)throw new Error(d.error||"Erreur Shopify");
+      setPs(p=>p.map(x=>x.id===id?{...x,status:"published",shopifyId:d.shopifyId}:x));
+      notify("Publie sur Shopify ✓");
+    }catch(e){
+      alert("Erreur publication : "+e.message);
+      setPs(p=>p.map(x=>x.id===id?{...x,status:"ready"}:x));
+    }
+  };
+
+  const pubAll=async()=>{for(const p of ps.filter(x=>x.status==="ready"))await pub(p.id)};
+
+  /* ── Sauvegarder ET publier sur Shopify (depuis le formulaire) ── */
+  const saveAndPub=async p=>{
+    setPs(prev=>{const i=prev.findIndex(x=>x.id===p.id);if(i>=0){const u=[...prev];u[i]=p;return u}return[...prev,p]});
+    setShowForm(false);setEditing(null);
+    try{await fetch(BACKEND_URL+"/api/products",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(p)})}
+    catch(e){console.warn("Sync save:",e.message)}
+    setPs(prev=>prev.map(x=>x.id===p.id?{...x,status:"publishing"}:x));
+    try{
+      const r=await fetch(BACKEND_URL+"/api/shopify/publish",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(p)});
+      const d=await r.json();
+      if(!r.ok)throw new Error(d.error||"Erreur Shopify");
+      setPs(prev=>prev.map(x=>x.id===p.id?{...x,status:"published",shopifyId:d.shopifyId}:x));
+      notify("Mis a jour sur Shopify ✓");
+    }catch(e){
+      alert("Erreur publication Shopify : "+e.message);
+      setPs(prev=>prev.map(x=>x.id===p.id?{...x,status:"published"}:x));
+    }
+  };
+
+  /* ── Importer depuis Shopify ── */
+  const doImport=async()=>{
+    setShowImport(false);setSyncing(true);
+    try{
+      const r=await fetch(BACKEND_URL+"/api/shopify/import");
+      const d=await r.json();
+      if(!r.ok)throw new Error(d.error||"Erreur import");
+      const newItems=d.products.filter(ni=>!ps.find(p=>p.id===ni.id));
+      setPs(prev=>[...newItems,...prev]);
+      for(const p of newItems){
+        try{await fetch(BACKEND_URL+"/api/products",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(p)})}catch{}
+      }
+      notify(`${newItems.length} produit(s) importe(s) depuis Shopify ✓`);
+    }catch(e){alert("Erreur import Shopify : "+e.message);}
+    setSyncing(false);
+  };
+
+  /* ── Filtres ── */
+  const fl=ps.filter(p=>{
+    if(filter==="all"){}
+    else if(filter==="draft"&&p.status!=="draft")return false;
+    else if(filter==="ready"&&p.status!=="ready")return false;
+    else if(filter==="published"&&p.status!=="published")return false;
+    else if(filter==="incomplete"&&isComplete(p))return false;
+    if(search&&!p.name?.toLowerCase().includes(search.toLowerCase())&&!p.tags?.toLowerCase().includes(search.toLowerCase()))return false;
+    return true;
+  });
+
+  const readyCount=ps.filter(p=>p.status==="ready").length;
+
+  return(
+    <div style={{minHeight:"100vh",background:"#0f0f0f"}}>
+      {toast&&<div style={{position:"fixed",bottom:24,right:24,background:CB,border:"1px solid "+BR,borderRadius:10,padding:"12px 20px",fontSize:13,color:TX,boxShadow:"0 8px 24px rgba(0,0,0,.4)",zIndex:999,animation:"fadeIn .3s ease"}}>{toast}</div>}
+
+      {/* HEADER */}
+      <div style={{background:"#141414",borderBottom:"1px solid "+BR,padding:"0 24px",height:56,display:"flex",alignItems:"center",justifyContent:"space-between",position:"sticky",top:0,zIndex:40}}>
+        <div style={{display:"flex",alignItems:"center",gap:20}}>
+          <div style={{display:"flex",alignItems:"center",gap:10}}>
+            <div style={{width:28,height:28,background:G,borderRadius:6,display:"flex",alignItems:"center",justifyContent:"center",fontSize:14}}>◆</div>
+            <div>
+              <div style={{fontSize:13,fontWeight:700,color:TX,letterSpacing:1}}>GUSTAV</div>
+              <div style={{fontSize:9,color:"#444",letterSpacing:3,textTransform:"uppercase"}}>Artelier Saint</div>
+            </div>
+          </div>
+          <div style={{display:"flex",background:"#1a1a1a",borderRadius:8,border:"1px solid "+BR,padding:3,gap:2}}>
+            {[["inventory","Inventaire"],["marketing","Marketing"]].map(([k,l])=>(
+              <button key={k} onClick={()=>setView(k)} style={{padding:"6px 16px",fontSize:12,borderRadius:6,border:"none",cursor:"pointer",fontWeight:view===k?600:400,background:view===k?G:"transparent",color:view===k?"#000":TXD,transition:"all .12s"}}>{l}</button>
+            ))}
+          </div>
+        </div>
+        <div style={{display:"flex",alignItems:"center",gap:10}}>
+          <button onClick={()=>unlocked?setUnlocked(false):setShowPinModal(true)} style={{padding:"6px 14px",fontSize:12,fontWeight:500,background:unlocked?GD:"#1a1a1a",color:unlocked?G:TXD,border:"1px solid",borderColor:unlocked?G:BR,borderRadius:8,cursor:"pointer",transition:"all .2s"}}>
+            {unlocked?"🔓 Admin":"🔒 Admin"}
+          </button>
+          <div style={{display:"flex",alignItems:"center",gap:6,fontSize:12,color:backendOk?"#34d399":"#555"}}>
+            <span style={{width:6,height:6,borderRadius:"50%",background:backendOk?"#34d399":"#333",display:"inline-block"}}/>
+            {syncing?"Sync...":backendOk?"En ligne":"Local"}
+          </div>
+          <button onClick={()=>setShowImport(true)} style={{padding:"7px 14px",fontSize:12,fontWeight:500,background:"#1a1a1a",color:TXD,border:"1px solid "+BR,borderRadius:8,cursor:"pointer",display:"flex",alignItems:"center",gap:6}}>
+            ↓ Importer Shopify
+          </button>
+          <button onClick={()=>{setEditing(null);setShowForm(true)}} style={{padding:"7px 16px",fontSize:12,fontWeight:600,background:G,color:"#000",border:"none",borderRadius:8,cursor:"pointer"}}>+ NOUVELLE PIECE</button>
+        </div>
+      </div>
+
+      {/* CONTENU */}
+      {view==="inventory"&&(
+        <div style={{maxWidth:1400,margin:"0 auto",padding:"24px 24px 40px"}}>
+          <Stats products={ps} unlocked={unlocked}/>
+
+          {/* Barre de filtres */}
+          <div style={{display:"flex",alignItems:"center",gap:10,marginBottom:20,flexWrap:"wrap"}}>
+            <div style={{display:"flex",background:CB,borderRadius:8,border:"1px solid "+BR,padding:3,gap:2}}>
+              {[["all","Tous"],["draft","Brouillons"],["ready","Prets"],["published","En ligne"],["incomplete","A completer"]].map(([k,l])=>(
+                <button key={k} onClick={()=>setFilter(k)}
+                  style={{padding:"6px 13px",fontSize:11,borderRadius:6,border:"none",cursor:"pointer",fontWeight:filter===k?600:400,letterSpacing:.3,transition:"all .12s",
+                    background:filter===k?(k==="incomplete"?"#fb923c":G):"transparent",
+                    color:filter===k?(k==="incomplete"?"#000":"#000"):TXD}}>
+                  {l}{k==="incomplete"&&ps.filter(p=>!isComplete(p)).length>0?` (${ps.filter(p=>!isComplete(p)).length})`:""}
+                </button>
+              ))}
+            </div>
+            <input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Rechercher..." style={{...inp,maxWidth:220,padding:"7px 12px",fontSize:12}}/>
+            {readyCount>0&&(
+              <button onClick={pubAll} style={{padding:"7px 14px",fontSize:12,fontWeight:600,background:G,color:"#000",border:"none",borderRadius:8,cursor:"pointer",marginLeft:"auto"}}>
+                ↑ Publier tous les prets ({readyCount})
+              </button>
+            )}
+          </div>
+
+          {fl.length===0?(
+            <div style={{textAlign:"center",padding:"80px 0",color:TXD}}>
+              <div style={{fontSize:48,marginBottom:16}}>🪑</div>
+              <p style={{fontSize:15,marginBottom:8}}>{search?"Aucun resultat":"Aucune piece pour l'instant"}</p>
+              <p style={{fontSize:13}}>{search?"Essaie un autre terme":"Ajoute ta premiere piece ou importe depuis Shopify"}</p>
+            </div>
+          ):(
+            <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(240px,1fr))",gap:16}}>
+              {fl.map(p=><Card key={p.id} product={p} unlocked={unlocked} onEdit={p=>{setEditing(p);setShowForm(true)}} onPublish={pub} onDelete={deleteProduct}/>)}
+            </div>
+          )}
+        </div>
+      )}
+
+      {view==="marketing"&&<MarketingView backendUrl={BACKEND_URL}/>}
+
+      {/* MODALS */}
+      {showForm&&<Form product={editing} onSave={save} onPublish={saveAndPub} onCancel={()=>{setShowForm(false);setEditing(null)}} unlocked={unlocked}/>}
+
+      {showPinModal&&<PinModal pin={pin} onSuccess={()=>{setUnlocked(true);setShowPinModal(false)}} onCancel={()=>setShowPinModal(false)}/>}
+
+      {showChangePinModal&&<ChangePinModal currentPin={pin} onSave={np=>{setPin(np);setShowChangePinModal(false);notify("Code PIN mis a jour ✓")}} onCancel={()=>setShowChangePinModal(false)}/>}
+
+      {/* Import confirm */}
+      {showImport&&(
+        <div style={{position:"fixed",inset:0,background:"rgba(0,0,0,.7)",display:"flex",alignItems:"center",justifyContent:"center",zIndex:60}} className="fi">
+          <div style={{background:CB,borderRadius:16,border:"1px solid "+BR,padding:32,maxWidth:400,width:"100%",margin:"0 16px"}}>
+            <h3 style={{fontSize:15,fontWeight:600,color:TX,marginBottom:12}}>Importer depuis Shopify</h3>
+            <p style={{fontSize:13,color:TXD,lineHeight:1.6,marginBottom:20}}>Les produits Shopify seront importes dans Gustav. Les produits deja presents ne seront pas dupliques.</p>
+            <div style={{display:"flex",gap:10,justifyContent:"flex-end"}}>
+              <button onClick={()=>setShowImport(false)} style={{padding:"9px 16px",fontSize:13,color:"#555",background:"none",border:"none",cursor:"pointer"}}>Annuler</button>
+              <button onClick={doImport} style={{padding:"9px 18px",fontSize:13,fontWeight:600,background:G,color:"#000",border:"none",borderRadius:8,cursor:"pointer"}}>Importer</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Settings (Admin) */}
+      {unlocked&&(
+        <button onClick={()=>setShowChangePinModal(true)} style={{position:"fixed",bottom:24,left:24,padding:"8px 14px",fontSize:11,color:TXD,background:CB,border:"1px solid "+BR,borderRadius:8,cursor:"pointer"}}>
+          ⚙ Changer le PIN
+        </button>
+      )}
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById("root")).render(<App/>);
+</script>
+</body>
+</html>
